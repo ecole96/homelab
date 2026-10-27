@@ -132,8 +132,46 @@ services:
       - ${CONFIG_DIR}/portainer:/data
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
+  actual-budget:
+    container_name: actual-budget
+    image: actualbudget/actual-server:26.10.0
+    networks:
+      - homelab
+    ports:
+      - 5006:5006
+    volumes:
+      - ${CONFIG_DIR}/actual-budget:/data
+    environment:
+      - TZ=America/Louisville
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "node scripts/health-check.js"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+  caddy:
+    container_name: caddy
+    build:
+      context: ./caddy
+    networks:
+      - homelab
+    ports:
+      - 443:443
+    volumes:
+      - ${CONFIG_DIR}/caddy/data:/data
+      - ${CONFIG_DIR}/caddy/config:/config
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      - ACTUAL_DOMAIN=${ACTUAL_DOMAIN}
+      - ACTUAL_TAILSCALE_DOMAIN=${ACTUAL_TAILSCALE_DOMAIN}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+      - ACME_EMAIL=${ACME_EMAIL}
+    restart: unless-stopped
+    depends_on:
+      - actual-budget
   cloudflared:
-    image: cloudflare/cloudflared:2025.11.1
+    image: cloudflare/cloudflared:2026.10.3
     container_name: cloudflared
     restart: unless-stopped
     networks:
@@ -142,63 +180,6 @@ services:
       - ${CONFIG_DIR}/cloudflared/config.yml:/etc/cloudflared/config.yml:ro
       - ${CONFIG_DIR}/cloudflared/${TUNNEL_ID}.json:/etc/cloudflared/${TUNNEL_ID}.json:ro
     command: tunnel --no-autoupdate run
-  # clipcascade:
-  #   container_name: clipcascade
-  #   image: sathvikrao/clipcascade:0.7.0
-  #   ports:
-  #     - "8002:8080" 
-  #   restart: unless-stopped
-  #   volumes:
-  #     - ${CONFIG_DIR}/clipcascade:/database  # Persistent storage for user data
-  #   environment:
-  #     - CC_MAX_MESSAGE_SIZE_IN_MiB=4  # Maximum message size in MiB (ignored if P2P mode is enabled)
-  #     - CC_P2P_ENABLED=false  # Enables or disables peer-to-peer(P2P) mode
-  #     # - CC_ALLOWED_ORIGINS=https://clipcascade.example.com  # Defines allowed CORS origins for security
-  #     # - CC_SIGNUP_ENABLED=false  # Enables or disables user self-registration
-  # open-webui:
-  #   image: ghcr.io/open-webui/open-webui:main
-  #   container_name: open-webui
-  #   restart: unless-stopped
-  #   environment:
-  #     - OLLAMA_BASE_URL=http://host.docker.internal:11434
-  #   ports:
-  #     - "11433:8080"
-  #   volumes:
-  #     - ${CONFIG_DIR}/open-webui:/app/backend/data
-  # icloudpd:
-  #   container_name: icloudpd
-  #   image: icloudpd/icloudpd:1.32.2
-  #   restart: unless-stopped
-  #   ports:
-  #     - "9099:8080"
-  #   volumes:
-  #     - ${ICLOUD_LIBRARY_PATH}:/data:rw
-  #     - ${CONFIG_DIR}/icloudpd:/config
-  #   environment:
-  #     - TZ=America/Louisville
-  #     - PUID=${PUID}
-  #     - PGID=${PGID}
-  #   command:
-  #     [
-  #       "icloudpd",
-  #       "--directory", "/data",
-  #       "--watch-with-interval", "3600",
-  #       "--mfa-provider", "webui",
-  #       "--password-provider", "webui",
-  #       "--smtp-host", "${ICLOUDPD_SMTP_HOST}",
-  #       "--smtp-username", "${ICLOUDPD_SMTP_USERNAME}",
-  #       "--smtp-password", "${ICLOUDPD_SMTP_PASSWORD}",
-  #       "--smtp-port", "${ICLOUDPD_SMTP_PORT}",
-  #       "--username", "${ICLOUDPD_USERNAME}",
-  #       "--cookie-directory", "/config",
-  #       "--set-exif-datetime",
-  #       "--auto-delete"
-  #     ]
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/ || exit 1"]
-  #     interval: 60s
-  #     timeout: 10s
-  #     retries: 3
   immich-server:
     container_name: immich-server
     image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}

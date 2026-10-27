@@ -18,6 +18,9 @@ mkdir -p ./config/icloudpd
 mkdir -p ./config/immich-db
 mkdir -p ./config/immich-machine-learning
 mkdir -p ./config/immich-server
+mkdir -p ./config/actual-budget
+mkdir -p ./config/caddy/data
+mkdir -p ./config/caddy/config
 
 # initialize content folders
 mkdir -p ./data/media/movies
