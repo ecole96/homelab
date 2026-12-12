@@ -27,6 +27,7 @@ Usage:
   homelab help                          show this help
   homelab init                          create config/media folders and the $NETWORK network
   homelab restart [stack]               take down and bring back up every stack, or one
+  homelab stacks                        list the stack names, one per line (for scripts)
   homelab <stack> <compose command>     run \`docker compose\` on one stack
   homelab all <compose command>         run it on every stack in order (down runs in reverse)
 
@@ -154,6 +155,7 @@ shift
 case $target in
   help | -h | --help) help ;;
   init) init ;;
+  stacks) printf '%s\n' "${STACKS[@]}" ;;
   restart) restart "$@" ;;
   all)
     [[ $# -ge 1 ]] || usage_error "No compose command given for all stacks."
