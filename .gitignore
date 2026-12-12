@@ -2,10 +2,3 @@
 .env
 common.env
 .DS_Store
-
-# Legacy homelab.yml setup (init.sh creates these when CONFIG_DIR is relative)
-config/
-downloads/
-movies/
-tv/
-data/

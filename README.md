@@ -80,23 +80,3 @@ Ensure the media folders have the right permissions:
     - Sonarr: /data/torrents/tv
 
 *During configuration, keep every hostname reference as "localhost".
-
-## Legacy setup (being retired)
-
-`homelab.yml` with the root `.env`, `init.sh`, `cloudflared_config.yml` and `caddy/` is the old single-file setup and is still what is running. Remove those files once every stack has moved over.
-
-Migrating one stack: container names are the same in both setups, so remove the old containers first. Data stays where it is (`CONFIG_DIR`, `MEDIA_DIR` and the Immich paths are unchanged).
-
-```
-docker compose -f homelab.yml rm -sf gluetun prowlarr radarr sonarr qbittorrent flaresolverr
-homelab media up -d
-```
-
-Old service names per stack:
-
-- core: `caddy cloudflared portainer`
-- media: `gluetun prowlarr radarr sonarr qbittorrent flaresolverr`
-- immich: `immich-server immich-machine-learning redis database`
-- apps: `actual-budget`
-
-After the last stack, `docker network rm docker-homelab_homelab docker-homelab_default`.
