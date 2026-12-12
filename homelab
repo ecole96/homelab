@@ -26,6 +26,7 @@ Manage the homelab Docker Compose stacks.
 Usage:
   homelab help                          show this help
   homelab init                          create config/media folders and the $NETWORK network
+  homelab restart [stack]               take down and bring back up every stack, or one
   homelab <stack> <compose command>     run \`docker compose\` on one stack
   homelab all <compose command>         run it on every stack in order (down runs in reverse)
 
@@ -40,8 +41,8 @@ EOF
 Common commands:
   up -d                  start, or apply changes to compose.yml / .env
   down                   stop and remove the containers (data is kept)
-  restart <service>      restart one service
-  pull                   download newer images for the pinned tags
+  restart <service>      restart one service in place (gluetun: restart the whole media stack)
+  pull                  download newer images for the pinned tags
   ps                     list containers and their health
   logs -f <service>      follow a service's logs
   config -q              check the compose file and env files are valid
@@ -49,6 +50,8 @@ Common commands:
 
 Examples:
   homelab all up -d
+  homelab restart                       full restart, e.g. after Docker or the drive misbehaves
+  homelab restart media
   homelab media logs -f gluetun
   homelab immich pull && homelab immich up -d
   homelab all ps
@@ -121,6 +124,29 @@ init() {
   fi
 }
 
+# Take stacks down (reverse order) and bring them back up (start order). Recreates the
+# containers, so it also applies compose.yml / .env changes. No stack given: all stacks.
+restart() {
+  local order=("${STACKS[@]}") i s
+  if [[ $# -ge 1 ]]; then
+    [[ " ${STACKS[*]} " == *" $1 "* ]] || usage_error "Unknown stack '$1'. Stacks: ${STACKS[*]}."
+    order=("$1")
+  fi
+  require_env_files
+
+  for ((i = ${#order[@]} - 1; i >= 0; i--)); do
+    echo "== ${order[i]}: down"
+    # Keep going if one stack fails to stop, so the rest still come back up.
+    compose "${order[i]}" down || echo "Warning: ${order[i]} did not stop cleanly" >&2
+  done
+
+  ensure_network
+  for s in "${order[@]}"; do
+    echo "== $s: up"
+    compose "$s" up -d
+  done
+}
+
 [[ $# -ge 1 ]] || { help; exit 0; }
 target=$1
 shift
@@ -128,6 +154,7 @@ shift
 case $target in
   help | -h | --help) help ;;
   init) init ;;
+  restart) restart "$@" ;;
   all)
     [[ $# -ge 1 ]] || usage_error "No compose command given for all stacks."
     require_env_files

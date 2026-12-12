@@ -36,6 +36,8 @@ Each has a `.example` next to it. The real files are git-ignored. Containers onl
 ```
 homelab all up -d                      # start / apply changes to everything
 homelab media up -d                    # one stack
+homelab restart                        # take everything down and back up
+homelab restart media                  # same, for one stack
 homelab immich pull && homelab immich up -d   # update (read Immich release notes first)
 homelab media logs -f gluetun
 homelab all ps
