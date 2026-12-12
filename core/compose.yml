@@ -1,0 +1,68 @@
+# Core: ingress and management. Start this stack first.
+name: core
+
+networks:
+  homelab_network:
+    external: true # created by `homelab init` / `homelab <stack> up`
+
+configs:
+  # Rendered from core/.env at start-up, so there is no separate template file to generate.
+  # Ingress targets go through the host's published ports (host.docker.internal).
+  cloudflared_config:
+    content: |
+      tunnel: ${TUNNEL_ID}
+      credentials-file: /etc/cloudflared/${TUNNEL_ID}.json
+
+      ingress:
+        - hostname: ${RADARR_DOMAIN}
+          service: http://${RADARR_HOST}:7878
+        - hostname: ${SONARR_DOMAIN}
+          service: http://${SONARR_HOST}:8989
+        - hostname: ${JELLYFIN_DOMAIN}
+          service: http://${JELLYFIN_HOST}:8096
+        - service: http_status:404
+
+services:
+  caddy:
+    container_name: caddy
+    build:
+      context: ./caddy # caddy + the Cloudflare DNS plugin
+    networks:
+      - homelab_network
+    ports:
+      - 443:443
+    volumes:
+      - ${CONFIG_DIR}/caddy/data:/data
+      - ${CONFIG_DIR}/caddy/config:/config
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      - TZ=${TZ}
+      - ACTUAL_DOMAIN=${ACTUAL_DOMAIN}
+      - ACTUAL_TAILSCALE_DOMAIN=${ACTUAL_TAILSCALE_DOMAIN}
+      - CLOUDFLARE_API_TOKEN=${CLOUDFLARE_API_TOKEN}
+      - ACME_EMAIL=${ACME_EMAIL}
+    restart: unless-stopped
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.3
+    container_name: cloudflared
+    networks:
+      - homelab_network
+    configs:
+      - source: cloudflared_config
+        target: /etc/cloudflared/config.yml
+    volumes:
+      # Tunnel credentials: copy <TUNNEL_ID>.json from Cloudflare into ${CONFIG_DIR}/cloudflared/
+      - ${CONFIG_DIR}/cloudflared/${TUNNEL_ID}.json:/etc/cloudflared/${TUNNEL_ID}.json:ro
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+
+  portainer:
+    container_name: portainer
+    image: portainer/portainer-ce:2.33.6
+    ports:
+      - 9444:9443
+    volumes:
+      - ${CONFIG_DIR}/portainer:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped

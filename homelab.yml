@@ -40,6 +40,10 @@ services:
       # See https://github.com/qdm12/gluetun-wiki/blob/main/setup/servers.md#update-the-vpn-servers-list
       - UPDATER_PERIOD=24h
       - SERVER_COUNTRIES=United States
+      # Healthcheck: ICMP (ping) is dropped through the VPN, which made the default
+      # small check fail even with a working tunnel. Use a DNS lookup instead.
+      # See https://github.com/qdm12/gluetun-wiki/blob/main/setup/options/healthcheck.md
+      - HEALTH_SMALL_CHECK_TYPE=dns
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:2.3.0
     container_name: prowlarr

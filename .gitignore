@@ -1,13 +1,11 @@
+# Secrets: common.env at the root, .env in each stack folder
 .env
+common.env
 .DS_Store
+
+# Legacy homelab.yml setup (init.sh creates these when CONFIG_DIR is relative)
 config/
 downloads/
 movies/
 tv/
 data/
-
-admin/.admin.env
-immich/.immich.env
-media/.media.env
-utils/.utils.env
-.new.env

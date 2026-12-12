@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Manage the homelab stacks. Run `homelab help` for usage.
+set -euo pipefail
+
+# Work from the repo folder, following symlinks (e.g. ~/.local/bin/homelab -> this file).
+src=${BASH_SOURCE[0]}
+while [[ -L $src ]]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd)
+  src=$(readlink "$src")
+  [[ $src == /* ]] || src=$dir/$src
+done
+cd -P "$(dirname "$src")"
+
+STACKS=(core media immich apps) # start order
+NETWORK=homelab_network
+
+# Service names listed under `services:` in a stack's compose.yml.
+stack_services() {
+  awk '/^services:/ {in_s=1; next} /^[^ #]/ {in_s=0} in_s && /^  [a-z0-9_-]+:/ {sub(/:.*/, ""); sub(/^ +/, ""); printf "%s ", $0}' "$1/compose.yml"
+}
+
+help() {
+  cat <<EOF
+Manage the homelab Docker Compose stacks.
+
+Usage:
+  homelab help                          show this help
+  homelab init                          create config/media folders and the $NETWORK network
+  homelab <stack> <compose command>     run \`docker compose\` on one stack
+  homelab all <compose command>         run it on every stack in order (down runs in reverse)
+
+Stacks (in start order):
+EOF
+  local s
+  for s in "${STACKS[@]}"; do
+    printf '  %-8s %s\n' "$s" "$(stack_services "$s")"
+  done
+  cat <<'EOF'
+
+Common commands:
+  up -d                  start, or apply changes to compose.yml / .env
+  down                   stop and remove the containers (data is kept)
+  restart <service>      restart one service
+  pull                   download newer images for the pinned tags
+  ps                     list containers and their health
+  logs -f <service>      follow a service's logs
+  config -q              check the compose file and env files are valid
+  exec <service> sh      open a shell inside a container
+
+Examples:
+  homelab all up -d
+  homelab media logs -f gluetun
+  homelab immich pull && homelab immich up -d
+  homelab all ps
+
+Env files: common.env (shared) and <stack>/.env. See README.md for setup.
+EOF
+}
+
+# Wrong usage: print a short hint and fail.
+usage_error() {
+  echo "${1:-Missing arguments.} Run homelab help for usage." >&2
+  exit 1
+}
+
+# Print KEY's value from an env file, without quotes.
+env_value() {
+  local file=$1 key=$2
+  grep -E "^${key}=" "$file" | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
+require_env_files() {
+  local missing=0 f
+  for f in common.env "$@"; do
+    if [[ ! -f $f ]]; then
+      echo "Missing $f (copy $f.example and fill it in)" >&2
+      missing=1
+    fi
+  done
+  ((missing == 0)) || exit 1
+}
+
+ensure_network() {
+  docker network inspect "$NETWORK" >/dev/null 2>&1 || {
+    echo "Creating Docker network $NETWORK"
+    docker network create --driver bridge "$NETWORK" >/dev/null
+  }
+}
+
+compose() {
+  local stack=$1
+  shift
+  local args=(-f "$stack/compose.yml" --env-file common.env)
+  [[ -f $stack/.env ]] && args+=(--env-file "$stack/.env")
+  docker compose "${args[@]}" "$@"
+}
+
+init() {
+  require_env_files media/.env core/.env
+  local config_dir media_dir tunnel_id
+  config_dir=$(env_value common.env CONFIG_DIR)
+  media_dir=$(env_value media/.env MEDIA_DIR)
+  tunnel_id=$(env_value core/.env TUNNEL_ID)
+  [[ $config_dir == /* && $media_dir == /* ]] || {
+    echo "CONFIG_DIR and MEDIA_DIR must be absolute paths" >&2
+    exit 1
+  }
+
+  mkdir -p "$config_dir"/{portainer,cloudflared,caddy/data,caddy/config} \
+    "$config_dir"/{gluetun,prowlarr,radarr,sonarr,qbittorrent,jellyfin} \
+    "$config_dir"/immich-machine-learning \
+    "$config_dir"/actual-budget \
+    "$media_dir"/media/{movies,tv} \
+    "$media_dir"/torrents/{movies,tv}
+  echo "Folders ready under $config_dir and $media_dir"
+
+  ensure_network
+
+  if [[ ! -f $config_dir/cloudflared/$tunnel_id.json ]]; then
+    echo "*** Copy your Cloudflare tunnel credentials to $config_dir/cloudflared/$tunnel_id.json ***"
+  fi
+}
+
+[[ $# -ge 1 ]] || { help; exit 0; }
+target=$1
+shift
+
+case $target in
+  help | -h | --help) help ;;
+  init) init ;;
+  all)
+    [[ $# -ge 1 ]] || usage_error "No compose command given for all stacks."
+    require_env_files
+    [[ $1 == up ]] && ensure_network
+    order=("${STACKS[@]}")
+    if [[ $1 == down ]]; then
+      order=()
+      for ((i = ${#STACKS[@]} - 1; i >= 0; i--)); do order+=("${STACKS[i]}"); done
+    fi
+    for s in "${order[@]}"; do
+      echo "== $s"
+      compose "$s" "$@"
+    done
+    ;;
+  *)
+    [[ " ${STACKS[*]} " == *" $target "* ]] ||
+      usage_error "Unknown stack or command '$target'. Stacks: ${STACKS[*]}."
+    [[ $# -ge 1 ]] || usage_error "No compose command given for $target."
+    require_env_files
+    [[ $1 == up ]] && ensure_network
+    compose "$target" "$@"
+    ;;
+esac
